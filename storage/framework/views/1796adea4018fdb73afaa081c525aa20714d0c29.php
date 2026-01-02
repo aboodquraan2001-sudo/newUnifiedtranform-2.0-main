@@ -31,10 +31,15 @@
                 <p class="text-sm text-gray-700 leading-5">
                     <?php echo __('Showing'); ?>
 
-                    <span class="font-medium"><?php echo e($paginator->firstItem()); ?></span>
-                    <?php echo __('to'); ?>
+                    <?php if($paginator->firstItem()): ?>
+                        <span class="font-medium"><?php echo e($paginator->firstItem()); ?></span>
+                        <?php echo __('to'); ?>
 
-                    <span class="font-medium"><?php echo e($paginator->lastItem()); ?></span>
+                        <span class="font-medium"><?php echo e($paginator->lastItem()); ?></span>
+                    <?php else: ?>
+                        <?php echo e($paginator->count()); ?>
+
+                    <?php endif; ?>
                     <?php echo __('of'); ?>
 
                     <span class="font-medium"><?php echo e($paginator->total()); ?></span>

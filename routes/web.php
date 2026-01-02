@@ -273,7 +273,12 @@ Route::middleware(['auth'])->group(function () {
         'update'  => 'finance.invoices.update',
         'destroy' => 'finance.invoices.destroy',
     ]);
-
+    // هذا هو السطر الذي سيفعل الزر الأخضر (Quick Payment)
+    Route::post('finance/invoices/{invoice}/quick-payment', [InvoiceController::class, 'quickPayment'])
+        ->name('finance.invoices.quickPayment');
+    // مسار عرض صفحة الطباعة
+    Route::get('finance/invoices/{invoice}/print', [App\Http\Controllers\Finance\InvoiceController::class, 'printInvoice'])
+        ->name('finance.invoices.print');
     Route::post('finance/invoices/{invoice}/payments', [PaymentController::class,'store'])
         ->name('finance.invoices.payments.store');
 

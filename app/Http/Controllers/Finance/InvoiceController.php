@@ -7,86 +7,87 @@ use App\Models\Invoice;
 use App\Models\User;
 use App\Models\SchoolClass;
 use App\Models\SchoolSession;
+use App\Models\Payment;
 use Illuminate\Http\Request;
+// إضافة مكتبة الـ PDF
+use PDF;
 
 class InvoiceController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        $invoices = Invoice::with(['student','class'])->latest()->paginate(15);
+        $query = Invoice::with(['student', 'class']);
+
+        if ($request->filled('status')) {
+            $query->where('status', $request->status);
+        }
+
+        if ($request->filled('search')) {
+            $query->whereHas('student', function($q) use ($request) {
+                $q->where('first_name', 'like', '%' . $request->search . '%')
+                    ->orWhere('last_name', 'like', '%' . $request->search . '%');
+            });
+        }
+
+        $invoices = $query->latest()->paginate(15);
         return view('finance.invoices.index', compact('invoices'));
     }
 
-    public function create()
+    public function quickPayment(Request $request, Invoice $invoice)
     {
-        $invoice   = new Invoice(); // مهم عشان الفورم المشترك
-        $students  = User::where('role', 'student')->orderBy('first_name')->get(['id','first_name','last_name']);
-        $classes   = SchoolClass::orderBy('class_name')->get(['id','class_name']);
-
-        return view('finance.invoices.create', compact('invoice','students','classes'));
-    }
-
-    public function store(Request $request)
-    {
-        $data = $request->validate([
-            'student_id' => ['required','exists:users,id'],
-            'class_id'   => ['nullable','exists:school_classes,id'],
-            'title'      => ['required','string','max:255'],
-            'amount'     => ['required','numeric','min:0.01'],
-            'status'     => ['required','in:unpaid,partial,paid,overdue'],
-            'due_date'   => ['nullable','date'],
-            'notes'      => ['nullable','string'],
+        $request->validate([
+            'amount' => 'required|numeric|min:0.01',
         ]);
 
-        // لازم session_id (غير قابل للـ NULL في المايغريشن)
-        $sessionId = session('browse_session_id') ?? SchoolSession::latest()->value('id');
-        if (!$sessionId) {
-            return back()->withErrors('No school session found. Seed SchoolSession first.')->withInput();
+        $payAmount = $request->amount;
+        $invoice->paid_amount += $payAmount;
+
+        if ($invoice->paid_amount >= $invoice->amount) {
+            $invoice->status = 'paid';
+        } else {
+            $invoice->status = 'partial';
         }
 
-        $data['session_id'] = $sessionId;
+        $invoice->save();
 
-        Invoice::create($data);
-
-        return redirect()->route('finance.invoices.index')->with('status','Invoice created successfully.');
-    }
-
-    public function edit(Invoice $invoice)
-    {
-        $students  = User::where('role', 'student')->orderBy('first_name')->get(['id','first_name','last_name']);
-        $classes   = SchoolClass::orderBy('class_name')->get(['id','class_name']);
-
-        return view('finance.invoices.edit', compact('invoice','students','classes'));
-    }
-
-    public function update(Request $request, Invoice $invoice)
-    {
-        $data = $request->validate([
-            'student_id' => ['required','exists:users,id'],
-            'class_id'   => ['nullable','exists:school_classes,id'],
-            'title'      => ['required','string','max:255'],
-            'amount'     => ['required','numeric','min:0.01'],
-            'status'     => ['required','in:unpaid,partial,paid,overdue'],
-            'due_date'   => ['nullable','date'],
-            'notes'      => ['nullable','string'],
+        Payment::create([
+            'invoice_id' => $invoice->id,
+            'amount' => $payAmount,
+            'payment_method' => 'Cash',
+            'date' => now(),
         ]);
 
-        $invoice->update($data);
-
-        return redirect()->route('finance.invoices.index')->with('status','Invoice updated successfully.');
+        return redirect()->back()->with('status', 'Payment recorded and balance updated! ✅');
     }
 
-    public function destroy(Invoice $invoice)
+    /**
+     * وظيفة الطباعة المعدلة لتحويل الفاتورة إلى PDF
+     */
+    public function printInvoice(Invoice $invoice)
     {
-        $invoice->delete();
-        return back()->with('status','Invoice deleted.');
+        // تحميل البيانات المرتبطة بالفاتورة
+        $invoice->load(['student', 'class', 'payments']);
+
+        $data = [
+            'invoice' => $invoice,
+            'title'   => 'Official Invoice #' . ($invoice->invoice_number ?? $invoice->id),
+            'date'    => now()->format('d/m/Y'),
+        ];
+
+        // تحميل ملف التصميم وتحويله إلى PDF
+        $pdf = PDF::loadView('finance.reports.invoice_pdf', $data);
+
+        // عرض ملف PDF في المتصفح
+        return $pdf->stream('Invoice_'.$invoice->id.'.pdf');
     }
 
-    // (اختياري)
-    public function show(Invoice $invoice)
+    // تقرير ملخص التحصيل المالي (إضافة جديدة لليوم الثالث)
+    public function collectionSummary()
     {
-        $invoice->load(['student','class','payments']);
-        return view('finance.invoices.show', compact('invoice'));
+        $totalInvoiced = Invoice::sum('amount');
+        $totalPaid = Invoice::sum('paid_amount');
+        $totalDue = $totalInvoiced - $totalPaid;
+
+        return view('finance.reports.summary', compact('totalInvoiced', 'totalPaid', 'totalDue'));
     }
 }
-
